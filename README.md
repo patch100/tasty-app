@@ -18,7 +18,7 @@ Tests: `mise x -- ./gradlew testDebugUnitTest`
 ### Emulator
 
 ```bash
-mise run setup-emulator   # emulator + Android 16 Google APIs arm64 image, 'tasty' AVD (~6 GB on disk)
+mise run setup-emulator   # emulator + Android 17 Google APIs arm64 image, 'tasty' AVD (~7 GB on disk)
 mise run emulator         # boot it (in its own window)
 mise run install          # then install as usual
 ```

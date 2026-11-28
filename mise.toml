@@ -31,12 +31,12 @@ run = "./gradlew installDebug"
 
 
 [tasks.setup-emulator]
-description = "Download the emulator + an Android 16 (Google APIs, arm64) image and create the 'tasty' AVD"
+description = "Download the emulator + an Android 17 (Google APIs, arm64) image and create the 'tasty' AVD"
 # avdmanager from mise can't see the project-local SDK, so the AVD is written directly (2 GB data partition).
 run = """
-sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-36;google_apis;arm64-v8a"
+sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-37.0;google_apis;arm64-v8a"
 mkdir -p "$ANDROID_AVD_HOME/tasty.avd"
-printf 'avd.ini.encoding=UTF-8\npath=%s/tasty.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/tasty.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s/tasty.avd\ntarget=android-37.0\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/tasty.ini"
 cat > "$ANDROID_AVD_HOME/tasty.avd/config.ini" <<CFG
 AvdId=tasty
 avd.ini.displayname=Tasty
@@ -50,7 +50,7 @@ hw.lcd.density=420
 hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=auto
-image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/
+image.sysdir.1=system-images/android-37.0/google_apis/arm64-v8a/
 tag.id=google_apis
 disk.dataPartition.size=2G
 fastboot.forceColdBoot=yes

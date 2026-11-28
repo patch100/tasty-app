@@ -65,6 +65,11 @@ import dev.tasty.ui.components.CategoryChips
 import dev.tasty.ui.components.ChipOption
 
 private fun nearbyPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 37 -> arrayOf(
+        Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.NEARBY_WIFI_DEVICES,
+        Manifest.permission.ACCESS_LOCAL_NETWORK,
+    )
     Build.VERSION.SDK_INT >= 33 -> arrayOf(
         Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.NEARBY_WIFI_DEVICES,
