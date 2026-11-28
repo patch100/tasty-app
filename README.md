@@ -25,6 +25,25 @@ mise run install          # then install as usual
 
 The AVD lives in `.android-sdk/avd/`, so deleting `.android-sdk/` removes everything. An emulator can test saving, the library, settings and a **solo** session (host one, pick categories, swipe, summary, history). It can't test a real multi-phone session, because Nearby needs real radios. It also has no Gemini Nano, so descriptions need a cloud API key there.
 
+### Installing on a phone
+
+- **Your own phone:** turn on Developer options, then **Wireless debugging → Pair device with pairing code**. Run `mise x -- adb pair <ip:port>`, then `mise x -- adb connect <ip:port>`, then `mise run install`. A USB cable with USB debugging also works.
+- **Friends' phones:** download `tasty-vX.Y.Z.apk` from [Releases](https://github.com/patch100/tasty-app/releases). For automatic updates, add this repo's URL in [Obtainium](https://github.com/ImranR98/Obtainium).
+
+### Releasing
+
+Pushing a version tag builds a signed APK in GitHub Actions ([`release.yml`](.github/workflows/release.yml)), runs the unit tests, and attaches the APK to a GitHub Release:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The tag sets `versionName`, and `versionCode` is `major×10000 + minor×100 + patch`, so every tag must be higher than the last one.
+
+**Signing.** CI reads the key from the repo secrets `TASTY_KEYSTORE_BASE64`, `TASTY_KEYSTORE_PASSWORD`, `TASTY_KEY_ALIAS` and `TASTY_KEY_PASSWORD`. Locally, `mise run release` reads the gitignored `keystore.properties`. If neither is present, release builds fall back to the debug key.
+
+Keep a backup of the keystore. Android only installs an update when it's signed with the same key as the installed app, so losing the key means everyone has to uninstall and lose their library.
+
 Stack: Kotlin 2.4, AGP 9.5 (built-in Kotlin), compileSdk 37.1, minSdk 26, Jetpack Compose + Material 3, Room, Coil 3, kotlinx.serialization.
 
 ## Saving things

@@ -1,0 +1,47 @@
+# Push a tag like v0.2.0 to build a signed APK and attach it to a GitHub Release.
+#   git tag v0.2.0 && git push origin v0.2.0
+name: Release APK
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5 # JDK, Gradle, Android cmdline-tools from mise.toml
+
+      - name: Install Android SDK packages
+        run: mise run setup-sdk
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TASTY_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::TASTY_KEYSTORE_BASE64 secret is missing; refusing to publish a debug-signed APK"; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "TASTY_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        env:
+          TASTY_KEYSTORE_PASSWORD: ${{ secrets.TASTY_KEYSTORE_PASSWORD }}
+          TASTY_KEY_ALIAS: ${{ secrets.TASTY_KEY_ALIAS }}
+          TASTY_KEY_PASSWORD: ${{ secrets.TASTY_KEY_PASSWORD }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mise x -- ./gradlew --no-daemon testDebugUnitTest assembleRelease -Ptasty.versionName="$VERSION"
+          cp app/build/outputs/apk/release/app-release.apk "tasty-$GITHUB_REF_NAME.apk"
+          mise x -- bash -c '"$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$0"' "tasty-$GITHUB_REF_NAME.apk" | grep -i 'SHA-256'
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "tasty-$GITHUB_REF_NAME.apk" --title "Tasty $GITHUB_REF_NAME" --generate-notes

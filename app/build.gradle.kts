@@ -1,9 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Release signing: CI passes TASTY_KEYSTORE_* env vars; locally it reads the gitignored
+// keystore.properties. With neither, release builds fall back to the debug key.
+val keystoreProps = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun signingValue(env: String, prop: String): String? = System.getenv(env) ?: keystoreProps.getProperty(prop)
+val releaseStoreFile = signingValue("TASTY_KEYSTORE_FILE", "storeFile")
+
+// Version comes from -Ptasty.versionName (CI sets it from the git tag, e.g. v1.2.3 -> 1.2.3).
+val appVersionName = providers.gradleProperty("tasty.versionName").getOrElse("0.1.0")
+val appVersionCode = appVersionName.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+    .let { (it + listOf(0, 0, 0)).take(3) }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 android {
     namespace = "dev.tasty"
@@ -15,15 +30,24 @@ android {
         applicationId = "dev.tasty"
         minSdk = 26 // required by ML Kit GenAI (Gemini Nano)
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (releaseStoreFile != null) create("release") {
+            storeFile = file(releaseStoreFile)
+            storePassword = signingValue("TASTY_KEYSTORE_PASSWORD", "storePassword")
+            keyAlias = signingValue("TASTY_KEY_ALIAS", "keyAlias")
+            keyPassword = signingValue("TASTY_KEY_PASSWORD", "keyPassword")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

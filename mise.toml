@@ -21,6 +21,10 @@ sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-37.1" 
 description = "Build the debug APK"
 run = "./gradlew assembleDebug"
 
+[tasks.release]
+description = "Build the signed release APK (needs keystore.properties, see README)"
+run = "./gradlew assembleRelease && echo app/build/outputs/apk/release/app-release.apk"
+
 [tasks.install]
 description = "Install the debug APK on connected devices"
 run = "./gradlew installDebug"
