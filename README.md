@@ -95,6 +95,17 @@ ui/         Compose screens: library, item detail, session lobby / swipe deck / 
 
 **Nearby protocol.** Nearby Connections uses the `P2P_STAR` strategy, so Play services chooses the transport (BLE, Bluetooth, Wi-Fi Direct or hotspot) and no internet is needed. The host is authoritative. Control messages are JSON `BYTES` payloads; anything over about 30 KB is split into chunks. Images are sent as `FILE` payloads, each paired with a `FileHeader` message that maps the payload id to a card id. The pairing works whichever of the two arrives first.
 
+## Troubleshooting
+
+**Settings → Troubleshooting → Share debug report** shares a plain-text report. It covers:
+- App and device versions, including Play services
+- Bluetooth, Wi-Fi, location, airplane mode, VPN and battery saver state
+- Nearby permissions and Gemini Nano status
+- The last error, with the Nearby status code
+- Recent session events and this app's own log lines
+
+A failed session error also shows a **Debug report** button. Android doesn't let apps read other apps' logs, so the Nearby service's own logs aren't included. For those, use **Developer options → Take bug report**, or `adb logcat`.
+
 ## Known limits / next steps
 
 - Session images received from other phones are cached in `cacheDir/session/<id>` and deleted when you leave. The matched ones are copied to `filesDir/history/<id>` first.

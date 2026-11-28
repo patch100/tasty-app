@@ -37,12 +37,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
 import dev.tasty.ai.NanoDescriber
 import dev.tasty.container
+import dev.tasty.debug.Diagnostics
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    val app = LocalContext.current.container
+    val context = LocalContext.current
+    val app = context.container
     val settings = app.settings
     val scope = rememberCoroutineScope()
     val name by settings.displayName.collectAsState()
@@ -51,6 +53,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val model by settings.geminiModel.collectAsState()
     var nanoStatus by remember { mutableStateOf<NanoDescriber.Status?>(null) }
     var queued by remember { mutableStateOf<Int?>(null) }
+    var copied by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { nanoStatus = app.describer.nano.status() }
 
@@ -110,6 +113,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Text("Describe everything missing a description")
             }
             queued?.let { Text("Queued $it items") }
+            HorizontalDivider()
+
+            Text("Troubleshooting", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "A text report of this phone's Bluetooth, Wi-Fi and permission state, recent session events and the " +
+                    "app's own log. It includes your display name, not your API key or saved items.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { scope.launch { Diagnostics.share(context, Diagnostics.report(context)) } }) {
+                    Text("Share debug report")
+                }
+                OutlinedButton(onClick = {
+                    scope.launch { Diagnostics.copy(context, Diagnostics.report(context)); copied = true }
+                }) { Text(if (copied) "Copied" else "Copy") }
+            }
         }
     }
 }

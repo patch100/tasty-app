@@ -1,7 +1,6 @@
 package dev.tasty.session
 
 import android.content.Context
-import android.util.Log
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
 import com.google.android.gms.nearby.connection.ConnectionInfo
@@ -21,6 +20,8 @@ import dev.tasty.data.LibraryRepository
 import dev.tasty.data.SessionRecord
 import dev.tasty.data.Settings
 import dev.tasty.data.Urls
+import dev.tasty.debug.DebugLog
+import dev.tasty.debug.Diagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,8 @@ data class SessionState(
     val summary: SessionSummary? = null,
     val savedMatchesTo: String? = null,
     val message: String? = null,
+    /** The message is a failure worth a debug report. */
+    val messageIsError: Boolean = false,
 ) {
     val me get() = participants.firstOrNull { it.id == myId }
     val guests get() = participants.filterNot { it.isHost }
@@ -117,32 +120,39 @@ class SessionManager(
             phase = Phase.HOSTING, isHost = true, sessionId = sid, myId = id,
             participants = listOf(Participant(id, settings.displayName.value, isHost = true)),
         )
+        DebugLog.i(TAG, "startHosting session=$sid name=\"${settings.displayName.value}\" strategy=P2P_STAR")
         scope.launch(Dispatchers.Main) {
             runCatching {
                 client.startAdvertising(
                     settings.displayName.value, SERVICE_ID, lifecycle,
                     AdvertisingOptions.Builder().setStrategy(STRATEGY).build(),
                 ).await()
-            }.onFailure { fail("Couldn't start hosting: ${it.message}") }
+            }.onSuccess { DebugLog.i(TAG, "advertising started") }
+                .onFailure { fail("Couldn't start hosting", it) }
         }
     }
 
     fun startSearching() {
         resetInternals()
         _state.value = SessionState(phase = Phase.SEARCHING, myId = settings.deviceId)
+        DebugLog.i(TAG, "startSearching")
         scope.launch(Dispatchers.Main) {
             runCatching {
                 client.startDiscovery(SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(STRATEGY).build()).await()
-            }.onFailure { fail("Couldn't search for nearby sessions: ${it.message}") }
+            }.onSuccess { DebugLog.i(TAG, "discovery started") }
+                .onFailure { fail("Couldn't search for nearby sessions", it) }
         }
     }
 
     fun join(host: DiscoveredHost) {
         _state.update { it.copy(phase = Phase.CONNECTING, connectingTo = host.name) }
         scope.launch(Dispatchers.Main) {
+            DebugLog.i(TAG, "requestConnection to ${host.endpointId} (\"${host.name}\")")
             runCatching { client.requestConnection(settings.displayName.value, host.endpointId, lifecycle).await() }
                 .onFailure {
-                    _state.update { s -> s.copy(phase = Phase.SEARCHING, message = "Couldn't connect: ${it.message}") }
+                    DebugLog.w(TAG, "requestConnection failed", it)
+                    Diagnostics.recordError("Couldn't connect", it)
+                    _state.update { s -> s.copy(phase = Phase.SEARCHING, message = userMessage("Couldn't connect", it), messageIsError = true) }
                 }
         }
     }
@@ -239,7 +249,7 @@ class SessionManager(
         }
     }
 
-    fun clearMessage() = _state.update { it.copy(message = null) }
+    fun clearMessage() = _state.update { it.copy(message = null, messageIsError = false) }
 
     fun leave() {
         runCatching {
@@ -258,10 +268,12 @@ class SessionManager(
     private val discovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
             if (info.serviceId != SERVICE_ID) return
+            DebugLog.i(TAG, "found host $endpointId (\"${info.endpointName}\")")
             _state.update { s -> s.copy(discovered = (s.discovered.filterNot { it.endpointId == endpointId } + DiscoveredHost(endpointId, info.endpointName))) }
         }
 
         override fun onEndpointLost(endpointId: String) {
+            DebugLog.i(TAG, "lost host $endpointId")
             _state.update { s -> s.copy(discovered = s.discovered.filterNot { it.endpointId == endpointId }) }
         }
     }
@@ -270,11 +282,13 @@ class SessionManager(
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             val s = _state.value
             val acceptable = (s.isHost && s.phase == Phase.HOSTING) || (!s.isHost && s.phase == Phase.CONNECTING)
+            DebugLog.i(TAG, "connection initiated by $endpointId (\"${info.endpointName}\") incoming=${info.isIncomingConnection} accept=$acceptable phase=${s.phase}")
             if (acceptable) client.acceptConnection(endpointId, payloads) else client.rejectConnection(endpointId)
         }
 
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             val ok = result.status.statusCode == ConnectionsStatusCodes.STATUS_OK
+            DebugLog.i(TAG, "connection result $endpointId: ${result.status.statusCode} ${ConnectionsStatusCodes.getStatusCodeString(result.status.statusCode)}")
             val s = _state.value
             if (s.isHost) return // the guest will say Hello
             if (!ok) {
@@ -289,6 +303,7 @@ class SessionManager(
 
         override fun onDisconnected(endpointId: String) {
             val s = _state.value
+            DebugLog.i(TAG, "disconnected $endpointId phase=${s.phase}")
             if (s.isHost) {
                 val pid = endpointToParticipant.remove(endpointId) ?: return
                 val name = s.participants.firstOrNull { it.id == pid }?.name ?: "Someone"
@@ -331,7 +346,7 @@ class SessionManager(
                 }
                 PayloadTransferUpdate.Status.FAILURE, PayloadTransferUpdate.Status.CANCELED -> {
                     incomingFiles.remove(update.payloadId)
-                    Log.w(TAG, "file ${update.payloadId} failed")
+                    DebugLog.w(TAG, "file ${update.payloadId} from $endpointId: ${update.status}")
                 }
                 else -> Unit
             }
@@ -342,7 +357,7 @@ class SessionManager(
 
     private fun onBytes(endpointId: String, bytes: ByteArray) {
         val msg = runCatching { ProtocolJson.decodeFromString(Msg.serializer(), bytes.decodeToString()) }
-            .onFailure { Log.w(TAG, "bad message", it) }.getOrNull() ?: return
+            .onFailure { DebugLog.w(TAG, "bad message from $endpointId", it) }.getOrNull() ?: return
         handle(endpointId, msg)
     }
 
@@ -535,16 +550,24 @@ class SessionManager(
         pfd.use { fd -> java.io.FileInputStream(fd.fileDescriptor).use { input -> FileOutputStream(dest).use { input.copyTo(it) } } }
         payload.asFile()?.asUri()?.let { uri -> runCatching { appContext.contentResolver.delete(uri, null, null) } }
         dest
-    }.onFailure { Log.w(TAG, "copy failed", it) }.getOrNull()
+    }.onFailure { DebugLog.w(TAG, "copy failed", it) }.getOrNull()
 
     // ------------------------------------------------------------------ helpers
 
     private fun updateParticipant(id: String, f: (Participant) -> Participant) =
         _state.update { s -> s.copy(participants = s.participants.map { if (it.id == id) f(it) else it }) }
 
-    private fun fail(message: String) {
-        Log.w(TAG, message)
-        _state.update { it.copy(phase = Phase.IDLE, message = message) }
+    private fun fail(what: String, error: Throwable) {
+        DebugLog.w(TAG, what, error)
+        Diagnostics.recordError(what, error)
+        _state.update { it.copy(phase = Phase.IDLE, message = userMessage(what, error), messageIsError = true) }
+    }
+
+    /** "Couldn't start hosting (8 INTERNAL_ERROR). Bluetooth is off." */
+    private fun userMessage(what: String, error: Throwable): String {
+        val code = (error as? com.google.android.gms.common.api.ApiException)?.statusCode
+        val detail = code?.let { "$it ${ConnectionsStatusCodes.getStatusCodeString(it)}" } ?: error.message
+        return "$what ($detail)." + (Diagnostics.nearbyHint(appContext)?.let { " $it" } ?: "")
     }
 
     private fun resetInternals() {
