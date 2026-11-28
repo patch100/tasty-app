@@ -1,0 +1,58 @@
+# Toolchain for building Tasty. `mise install` then `mise run setup-sdk` once.
+[tools]
+java = "temurin-17"
+gradle = "9.9.2"
+android-sdk = "23.0"   # Android cmdline-tools (sdkmanager, avdmanager)
+
+[env]
+ANDROID_HOME = "{{config_root}}/.android-sdk"
+ANDROID_SDK_ROOT = "{{config_root}}/.android-sdk"
+_.path = ["{{config_root}}/.android-sdk/platform-tools", "{{config_root}}/.android-sdk/emulator"]
+ANDROID_AVD_HOME = "{{config_root}}/.android-sdk/avd"
+
+[tasks.setup-sdk]
+description = "Install the Android SDK packages the app needs and accept licenses"
+run = """
+yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-37.1" "build-tools;36.0.0"
+"""
+
+[tasks.build]
+description = "Build the debug APK"
+run = "./gradlew assembleDebug"
+
+[tasks.install]
+description = "Install the debug APK on connected devices"
+run = "./gradlew installDebug"
+
+
+[tasks.setup-emulator]
+description = "Download the emulator + an Android 16 (Google APIs, arm64) image and create the 'tasty' AVD"
+# avdmanager from mise can't see the project-local SDK, so the AVD is written directly (2 GB data partition).
+run = """
+sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-36;google_apis;arm64-v8a"
+mkdir -p "$ANDROID_AVD_HOME/tasty.avd"
+printf 'avd.ini.encoding=UTF-8\npath=%s/tasty.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/tasty.ini"
+cat > "$ANDROID_AVD_HOME/tasty.avd/config.ini" <<CFG
+AvdId=tasty
+avd.ini.displayname=Tasty
+abi.type=arm64-v8a
+hw.cpu.arch=arm64
+hw.cpu.ncore=4
+hw.ramSize=2048
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.keyboard=yes
+hw.gpu.enabled=yes
+hw.gpu.mode=auto
+image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/
+tag.id=google_apis
+disk.dataPartition.size=2G
+fastboot.forceColdBoot=yes
+CFG
+"""
+
+[tasks.emulator]
+description = "Boot the 'tasty' emulator"
+run = "emulator -avd tasty -no-snapshot -no-boot-anim"
